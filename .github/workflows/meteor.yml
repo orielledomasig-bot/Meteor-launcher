@@ -1,0 +1,79 @@
+name: Build Meteor Launcher
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Apply Meteor branding
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          root = pathlib.Path("ZalithLauncher")
+          def sub(path, pattern, new):
+              text = path.read_text()
+              text, n = re.subn(pattern, lambda m: new, text, flags=re.M)
+              assert n, f"Not found in {path}: {pattern}"
+              path.write_text(text)
+          props = root / "gradle.properties"
+          sub(props, r"^launcher_name=.*$", "launcher_name=MeteorLauncher")
+          sub(props, r"^launcher_app_name=.*$", "launcher_app_name=Meteor Launcher")
+          sub(props, r"^launcher_short_name=.*$", "launcher_short_name=Meteor")
+          sub(root / "src/main/java/com/movtery/zalithlauncher/ui/screens/main/MainScreen.kt",
+              r"text = BuildKeys\.LAUNCHER_IDENTIFIER,",
+              'text = BuildKeys.LAUNCHER_NAME + " (Unofficial Modified Version)",')
+          res = root / "src/main/res"
+          sub(res / "values/ic_launcher_background.xml", r"#[0-9A-Fa-f]{6,8}", "#0B0A24")
+          def icon(size, scale, move):
+              return f'''<vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="{size}dp" android:height="{size}dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+            <group android:scaleX="{scale}" android:scaleY="{scale}" android:translateX="{move}" android:translateY="{move}">
+              <path android:fillColor="#FFFFFF" android:pathData="M30,36l2,4l4,2l-4,2l-2,4l-2,-4l-4,-2l4,-2ZM78,70l1.5,3l3,1.5l-3,1.5l-1.5,3l-1.5,-3l-3,-1.5l3,-1.5ZM58,26a2,2 0 1,0 0.1,0Z"/>
+              <path android:fillColor="#4B2A9E" android:pathData="M82,24L38,50L58,72Z"/>
+              <path android:fillColor="#7C5CFF" android:pathData="M76,30L44,56L53,65Z"/>
+              <path android:fillColor="#FFB347" android:pathData="M45,48a17,17 0 1,0 0.1,0Z"/>
+            </group>
+          </vector>
+          '''
+          (res / "drawable/ic_launcher_foreground.xml").write_text(icon(108, 1, 0))
+          for old in res.glob("drawable*/img_launcher.png"):
+              old.unlink()
+          (res / "drawable/img_launcher.xml").write_text(icon(108, 1.3, -16))
+          settings = root / "src/main/java/com/movtery/zalithlauncher/setting/LauncherSettings.kt"
+          sub(settings, r'enumSetting\(\s*"launcherColorTheme",[\s\S]*?else ColorThemeType\.EMBERMIRE\s*\)', 'enumSetting("launcherColorTheme", ColorThemeType.CUSTOM)')
+          sub(settings, r'intSetting\("launcherCustomColor",.*$', 'intSetting("launcherCustomColor", 0xFF6A3DF0.toInt())')
+          sub(settings, r'enumSetting\("launcherDarkMode",[^)]*\)', 'enumSetting("launcherDarkMode", DarkMode.Enable)')
+          PY
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build APK
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+          CURSEFORGE_API_KEY: ${{ secrets.CURSEFORGE_API_KEY }}
+        run: |
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
+          if [ ! -f "$ndk/source.properties" ]; then
+            sdkmanager --install "ndk;27.0.12077973"
+            ndk="$ANDROID_HOME/ndk/27.0.12077973"
+          fi
+          export ANDROID_NDK_HOME="$ndk"
+          chmod +x gradlew
+          ./gradlew ZalithLauncher:assembleDebug -Darch=arm64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MeteorLauncher
+          path: ZalithLauncher/build/outputs/apk/debug/*.apk
