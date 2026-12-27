@@ -9,6 +9,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          repository: ZalithLauncher/ZalithLauncher2
+          ref: 845301186f4de4481417e070a187862f4ebcc598
           submodules: recursive
 
       - name: Apply Meteor branding
